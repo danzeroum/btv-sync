@@ -5,11 +5,23 @@ All models use extra="forbid". No silent defaults outside the schema.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+MAX_FAILED_REFS = 500
+
+
+def cap_failed_refs(refs: Sequence[str]) -> tuple[list[str], bool]:
+    """Return (refs capped to MAX_FAILED_REFS, truncated flag).
+
+    `failed_refs` is a bounded sample; `items_failed` always carries the real total.
+    """
+    capped = list(refs[:MAX_FAILED_REFS])
+    return capped, len(refs) > MAX_FAILED_REFS
 
 
 class SourceKind(StrEnum):
@@ -47,7 +59,7 @@ class SyncReport(BaseModel):
     status: Literal["ok", "not_modified", "partial", "failed", "circuit_open"]
     items_ok: int = Field(ge=0)
     items_failed: int = Field(ge=0)
-    failed_refs: list[str] | None = None
+    failed_refs: list[str] | None = Field(default=None, max_length=MAX_FAILED_REFS)
     error_class: Literal[
         "none",
         "timeout",
