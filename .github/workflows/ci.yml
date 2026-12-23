@@ -1,0 +1,100 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package + dev deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "reference/python[dev]"
+      - name: ruff check
+        working-directory: reference/python
+        run: ruff check src tests
+      - name: ruff format --check
+        working-directory: reference/python
+        run: ruff format --check src tests
+      - name: pytest
+        working-directory: reference/python
+        run: python -m pytest -q
+
+  smoke-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clean venv install outside source dir
+        run: |
+          python -m venv /tmp/btv-smoke
+          /tmp/btv-smoke/bin/pip install --upgrade pip
+          /tmp/btv-smoke/bin/pip install ./reference/python
+          cd /tmp
+          /tmp/btv-smoke/bin/python -c "import btv_sync; assert btv_sync.__version__ == '0.1.0'; print(btv_sync.__version__)"
+
+  anti-leak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Anti-leak scan
+        run: |
+          set -euo pipefail
+          echo "Scanning for real domains, IPs, credentials, and client names..."
+          # No real external domains other than the public repo URL.
+          EXCLUDES="--exclude-dir=.git --exclude-dir=.venv --exclude-dir=.smoke_venv --exclude-dir=__pycache__ --exclude=ci.yml"
+          if grep -RInE $EXCLUDES "(https?://[^\"' ]+\.(com\.br|com|net|io|dev))" --include='*.json' --include='*.md' --include='*.py' --include='*.sql' . \
+            | grep -vE "example\.test|github\.com/danzeroum/btv-sync|btv-sync\.example|json-schema\.org|apache\.org|postgresql\.org"; then
+            echo "Possible real URL found"; exit 1;
+          fi
+          # No hardcoded DB passwords anywhere in tracked config.
+          if grep -RInE $EXCLUDES "POSTGRES_PASSWORD=[A-Za-z0-9]" .github sql reference examples 2>/dev/null; then
+            echo "Hardcoded POSTGRES_PASSWORD found"; exit 1;
+          fi
+          if grep -RIn $EXCLUDES "POSTGRES_HOST_AUTH_METHOD=trust" .github sql reference examples 2>/dev/null; then
+            echo "trust auth method found"; exit 1;
+          fi
+          echo "Anti-leak scan passed."
+
+  postgres-rls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package + dev deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "reference/python[dev]"
+      - name: Run SQL RLS tests against ephemeral postgres:16
+        run: |
+          set -euo pipefail
+          PW=$(python -c 'import secrets; print(secrets.token_hex(12))')
+          PORT=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+          NAME="btv-sync-pg-${GITHUB_RUN_ID}"
+          cleanup(){ docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name "$NAME" \
+            -e POSTGRES_PASSWORD="$PW" \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_DB=postgres \
+            -p 127.0.0.1:${PORT}:5432 \
+            postgres:16-alpine >/dev/null
+          for i in $(seq 1 60); do
+            if docker exec "$NAME" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          DSN="postgresql://postgres:${PW}@127.0.0.1:${PORT}/postgres"
+          BTV_SYNC_PG_DSN="$DSN" python -c "import os,psycopg; c=psycopg.connect(os.environ['BTV_SYNC_PG_DSN']); enc=c.execute('SHOW password_encryption').fetchone()[0]; print('password_encryption=',enc); assert enc=='scram-sha-256'"
+          cd reference/python
+          BTV_SYNC_PG_DSN="$DSN" python -m pytest tests/test_sql_rls.py -q
