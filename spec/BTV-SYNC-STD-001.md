@@ -1,6 +1,6 @@
 # BTV-SYNC-STD-001 — Synchronization Provenance, Freshness & Circuit Breaker Standard
 
-**Version:** 0.1.0
+**Version:** 0.1.1
 **Status:** Normative
 **Package:** `btv-sync`
 
@@ -106,9 +106,11 @@ When `source_kind == "manual"` and `policy.allow_manual_exempt` is `true`, fresh
 An invalid item **never** takes the whole batch down. The report records:
 
 - `items_ok` — count of valid items;
-- `items_failed` — count of failed items;
-- optional `failed_refs` — **opaque** external references (Zero-PII);
+- `items_failed` — **total** count of failed items (always the real number);
+- optional `failed_refs` — **opaque** external references (Zero-PII), a **bounded sample of at most 500 entries**;
 - `error_class` — `none`, `timeout`, `auth`, `schema_mismatch`, `source_unavailable`, `circuit_breaker`, `internal`.
+
+`failed_refs` is a sample, not an exhaustive list. A report with more than 500 `failed_refs` is invalid (JSON Schema `maxItems: 500`, Pydantic `max_length=500`). Hosts with more failures MUST truncate before building the report — the reference helper `cap_failed_refs(refs)` returns `(refs[:500], truncated)` — and keep the real total in `items_failed`. This way a large failure never prevents the run from being recorded.
 
 ### 5.3 Item-state contract (`btv.sync.item-state.v1`)
 
@@ -142,13 +144,17 @@ evaluate_circuit_breaker(previous_active_count, incoming_count, policy,
   2. if previous_active_count is None or previous_active_count == 0:
          return proceed, reason_code="initial_sync"      # even if incoming_count == 0
   3. if incoming_count == 0 and policy.block_on_empty:
+         if force_override:
+             require non-empty force_reason and actor_id (else raise ValueError)
+             return human_override, reason_code="human_override"
          return trip_circuit, reason_code="empty_incoming_batch"
   4. drop_count = previous_active_count - incoming_count
      drop_pct   = drop_count / previous_active_count * 100
      if drop_count > 0 and drop_pct >= policy.max_drop_pct
         and drop_count >= policy.min_drop_count:
-         if force_override and force_reason and actor_id:
-             return human_override, reason_code="human_override_override"
+         if force_override:
+             require non-empty force_reason and actor_id (else raise ValueError)
+             return human_override, reason_code="human_override"
          return trip_circuit, reason_code="drop_threshold_exceeded"
   5. return proceed, reason_code="within_threshold"
 ```
@@ -157,15 +163,23 @@ evaluate_circuit_breaker(previous_active_count, incoming_count, policy,
 
 - **`batch_status == "not_modified"`** → `proceed` (`reason_code="not_modified"`). Nothing is deactivated.
 - **First cycle** (`previous_active_count is None` or `== 0`) → `proceed` (`reason_code="initial_sync"`), even if `incoming_count == 0`.
-- **Empty batch with an active catalog** (`previous_active_count > 0` and `incoming_count == 0`): when `policy.block_on_empty` is `true` (default), **trip** (`reason_code="empty_incoming_batch"`).
+- **Empty batch with an active catalog** (`previous_active_count > 0` and `incoming_count == 0`): when `policy.block_on_empty` is `true` (default), **trip** (`reason_code="empty_incoming_batch"`) — unless a valid human override is supplied.
 - **Sudden drop:** trips (`reason_code="drop_threshold_exceeded"`) **only when both** the percentage **and** the absolute floor are exceeded:
   `drop_pct >= policy.max_drop_pct` **AND** `drop_count >= policy.min_drop_count`.
   This avoids false positives on small catalogs — e.g., `5 → 3` does **not** trip when `min_drop_count = 5`, because `drop_count = 2 < 5`.
-- **Auditable human override:** a legitimate mass removal proceeds only with `force_override=True` accompanied by a non-empty `force_reason` **and** a non-empty `actor_id` (`action="human_override"`). Authentication of `actor_id` is the **host's** responsibility; the host records the decision in a `SyncAuditSink`.
+- **Auditable human override:** a legitimate mass removal — including a legitimately emptied catalog — proceeds only with `force_override=True` accompanied by a non-empty `force_reason` **and** a non-empty `actor_id` (`action="human_override"`, `reason_code="human_override"`). Authentication of `actor_id` is the **host's** responsibility.
 
 ### 6.3 Override validation
 
-`force_override=True` with an empty/`None` `force_reason` or an empty/`None` `actor_id` MUST fail (raise `ValueError`), never silently proceed.
+`force_override=True` with an empty/`None`/whitespace-only `force_reason` or `actor_id` MUST fail (raise `ValueError`) whenever an override would apply (steps 3 and 4), never silently proceed.
+
+### 6.4 Mandatory audit of overrides
+
+The package only decides. Whenever `action == "human_override"`, the **host MUST** record the decision (`actor_id`, `force_reason`, counts, timestamp) through its `SyncAuditSink` before applying the removal.
+
+### 6.5 Policy defaults are per host
+
+The SQL defaults (`max_drop_pct = 50`, `min_drop_count = 5`) are conservative starting values. Each host declares its own explicit values per tenant/domain (for example, a host may choose `30` percent with its own floor).
 
 ---
 
@@ -221,3 +235,11 @@ The canonical hash enforces this distinction so a payload with `0` and one with 
 | GUC | `app.current_tenant_id` |
 
 No code import between the two packages is required or permitted. The contract is validated by `tests/test_schema_parity.py` against a fixed copy of the 7 `btv-qr@v0.1.1` values.
+
+---
+
+## 10. Changes in 0.1.1
+
+- Human override is accepted for an empty batch (S4, step 3); `reason_code` is `human_override` (the earlier `human_override_override` was a typo).
+- `failed_refs` is bounded to 500 entries; `cap_failed_refs()` helper added; `items_failed` keeps the real total.
+- SQL files `001` and `002` were edited in place: `0.1.0` was never tagged and has no consumers, so no migration between `0.1.0` and `0.1.1` is provided.

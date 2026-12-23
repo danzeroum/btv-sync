@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://btv-sync.example/schemas/btv.sync.report.v1.schema.json",
   "title": "btv.sync.report.v1",
-  "description": "Batch synchronization report contract. Forbids static data_freshness and boolean not_modified; HTTP 304 is represented exclusively by status=\"not_modified\".",
+  "description": "Batch synchronization report contract. Forbids static data_freshness and boolean not_modified; HTTP 304 is represented exclusively by status=\"not_modified\". failed_refs is a bounded sample (max 500); items_failed always carries the real total.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -55,6 +55,7 @@
     },
     "failed_refs": {
       "type": "array",
+      "maxItems": 500,
       "items": {
         "type": "string"
       }

@@ -1,4 +1,4 @@
-"""S6 — PostgreSQL 16 RLS, fail-closed, append-only sync_runs.
+"""S6 — PostgreSQL 16 RLS, fail-closed, append-only sync_runs, vocabulary and caps.
 
 Skipped unless BTV_SYNC_PG_DSN is set. In CI it is mandatory.
 Requires scram-sha-256 (no trust) and a non-superuser owner role.
@@ -21,14 +21,30 @@ if DSN:
     import psycopg
     from psycopg import sql
     from psycopg.conninfo import conninfo_to_dict, make_conninfo
+    from psycopg.types.json import Jsonb
 else:  # pragma: no cover - collection when skipped
     psycopg = None  # type: ignore[assignment]
     sql = None  # type: ignore[assignment]
     conninfo_to_dict = None  # type: ignore[assignment]
     make_conninfo = None  # type: ignore[assignment]
+    Jsonb = None  # type: ignore[assignment]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SQL_DIR = REPO_ROOT / "sql"
+
+LOOPBACK = {"127.0.0.1", "::1"}
+WEAK_METHODS = {"trust", "password", "md5"}
+
+RUN_INSERT = (
+    "INSERT INTO btv_sync.sync_runs "
+    "(tenant_id, connector_id, sync_domain, source_kind, status, "
+    "started_at, finished_at, failed_refs) "
+    "VALUES (%s, 'c1', %s, %s, 'ok', now(), now(), %s)"
+)
+SOURCE_INSERT = (
+    "INSERT INTO btv_sync.sync_sources "
+    "(tenant_id, connector_id, sync_domain, source_kind) VALUES (%s, %s, %s, %s)"
+)
 
 
 @pytest.fixture(scope="module")
@@ -102,8 +118,38 @@ def _app_connect(app_dsn: str):
     return psycopg.connect(app_dsn, autocommit=True)
 
 
+def _set_tenant(conn, tenant: str) -> None:
+    conn.execute("SELECT set_config('app.current_tenant_id', %s, false)", (tenant,))
+
+
+def _insert_run(
+    conn,
+    tenant: str,
+    *,
+    domain: str = "catalog",
+    kind: str = "xml_feed",
+    failed_refs=None,
+) -> None:
+    refs = Jsonb(failed_refs) if failed_refs is not None else None
+    conn.execute(RUN_INSERT, (tenant, domain, kind, refs))
+
+
 def test_password_encryption_is_scram(pg) -> None:
     assert pg["password_encryption"] == "scram-sha-256"
+
+
+def test_pg_hba_non_loopback_tcp_rules_are_not_weak(pg) -> None:
+    rows = (
+        pg["admin"]
+        .execute(
+            "SELECT type, address, auth_method FROM pg_hba_file_rules "
+            "WHERE type IN ('host', 'hostssl', 'hostnossl', 'hostgssenc', 'hostnogssenc')"
+        )
+        .fetchall()
+    )
+    assert rows, "no TCP rules found in pg_hba_file_rules"
+    offenders = [row for row in rows if row[1] not in LOOPBACK and row[2] in WEAK_METHODS]
+    assert offenders == []
 
 
 def test_guc_absent_fail_closed_select(pg) -> None:
@@ -177,6 +223,46 @@ def test_sync_runs_is_append_only(pg) -> None:
         with pytest.raises(psycopg.Error) as dele:
             conn.execute("DELETE FROM btv_sync.sync_runs")
         assert "permission denied" in str(dele.value)
+
+
+def test_sync_runs_cross_tenant_isolation(pg) -> None:
+    with _app_connect(pg["app_dsn"]) as conn:
+        _set_tenant(conn, "tenant_a")
+        _insert_run(conn, "tenant_a")
+        _set_tenant(conn, "tenant_b")
+        _insert_run(conn, "tenant_b")
+        rows = conn.execute("SELECT DISTINCT tenant_id FROM btv_sync.sync_runs").fetchall()
+        assert rows == [("tenant_b",)]
+        with pytest.raises(psycopg.Error) as excinfo:
+            _insert_run(conn, "tenant_a")
+        assert "row-level security" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("domain,kind", [("bogus", "xml_feed"), ("catalog", "bogus")])
+def test_db_rejects_invalid_vocabulary_in_sync_runs(pg, domain: str, kind: str) -> None:
+    with _app_connect(pg["app_dsn"]) as conn:
+        _set_tenant(conn, "tenant_a")
+        with pytest.raises(psycopg.errors.CheckViolation):
+            _insert_run(conn, "tenant_a", domain=domain, kind=kind)
+
+
+@pytest.mark.parametrize("domain,kind", [("bogus", "xml_feed"), ("catalog", "bogus")])
+def test_db_rejects_invalid_vocabulary_in_sync_sources(pg, domain: str, kind: str) -> None:
+    with _app_connect(pg["app_dsn"]) as conn:
+        _set_tenant(conn, "tenant_a")
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(SOURCE_INSERT, ("tenant_a", "c-bad", domain, kind))
+
+
+def test_db_accepts_500_and_rejects_501_failed_refs(pg) -> None:
+    refs = [f"SYNTH-REF-{i:05d}" for i in range(500)]
+    with _app_connect(pg["app_dsn"]) as conn:
+        _set_tenant(conn, "tenant_a")
+        _insert_run(conn, "tenant_a", failed_refs=refs)
+        with pytest.raises(psycopg.errors.CheckViolation):
+            _insert_run(conn, "tenant_a", failed_refs=[*refs, "SYNTH-REF-00500"])
+        with pytest.raises(psycopg.errors.CheckViolation):
+            _insert_run(conn, "tenant_a", failed_refs={"not": "an array"})
 
 
 def test_no_sync_item_states_table_exists(pg) -> None:

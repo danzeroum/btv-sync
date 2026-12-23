@@ -1,6 +1,6 @@
 # AGENTS.md — `btv-sync`
 
-> Standard: `BTV-SYNC-STD-001` v0.1.0 | Package: `btv-sync` 0.1.0
+> Standard: `BTV-SYNC-STD-001` v0.1.1 | Package: `btv-sync` 0.1.1
 
 This file is the operating checklist for any agent (human or automated) working in this repository. Read it before touching code, SQL, schemas, or examples.
 
@@ -23,15 +23,16 @@ This file is the operating checklist for any agent (human or automated) working 
 
 - **Keep runtime lean.** `btv_sync` runtime dependency is only `pydantic>=2,<3`. No `httpx`, `lxml`, `sqlalchemy`, `psycopg` at runtime. Test-only tooling goes under `[project.optional-dependencies] dev`.
 - **Keep JSON Schema ↔ Pydantic parity.** Any change to a schema MUST be mirrored in `models.py` and proven by `tests/test_schema_parity.py`.
-- **Keep version parity.** `pyproject.toml` `version`, `btv_sync.__version__`, and package metadata MUST all equal `0.1.0`.
+- **Keep version parity.** `pyproject.toml` `version`, `btv_sync.__version__`, package metadata, and the smoke-install assertion in `.github/workflows/ci.yml` MUST all equal the current version (`0.1.1`).
 - **Keep SQL linear.** Apply `000 → 001 → 002` in order. Never add tables beyond `sync_sources` and `sync_runs`.
 - **Keep RLS fail-closed.** Every table has `tenant_id` + `ENABLE` + `FORCE ROW LEVEL SECURITY`, keyed on `NULLIF(btrim(current_setting('app.current_tenant_id', true)), '')`.
 - **Keep `sync_runs` append-only.** `REVOKE UPDATE, DELETE ON btv_sync.sync_runs FROM btv_sync_app`.
 - **Keep `status = "not_modified"`** as the *only* representation of HTTP 304. Never introduce a boolean `not_modified` field.
 - **Keep freshness computed on read.** Never store `data_freshness` as `"fresh"`.
+- **Keep `failed_refs` bounded.** At most 500 entries (JSON Schema, Pydantic, and SQL). Truncate with `cap_failed_refs()` and keep the real total in `items_failed`.
 - **Keep `canonical_item_hash` float-free.** Reject `float`; normalize NFC; sort keys recursively; distinguish `0`, `None`, `False`, `""`.
 - **Keep examples synthetic.** Zero real client names, domains, IPs, credentials, or PII.
-- **Remember the host authenticates `actor_id`.** `btv-sync` never authenticates the actor. The host verifies the operator and records the override decision in its `SyncAuditSink`.
+- **Remember the host authenticates `actor_id`.** `btv-sync` never authenticates the actor. The host verifies the operator and MUST record every `human_override` decision in its `SyncAuditSink`.
 - **Remember per-item state lives on the host resource.** The `btv.sync.item-state.v1` contract is the only artifact here; there is no `sync_item_states` table.
 - **Treat `redaction.py` as defense in depth.** It does not replace validation in the host adapter.
 
@@ -64,9 +65,10 @@ This file is the operating checklist for any agent (human or automated) working 
 | Per-item state | ❌ (contract only) | ✅ (`btv.sync.item-state.v1` on the resource)
 | Provenance / freshness model | ✅ | consumes
 | Circuit breaker decision | ✅ (`evaluate_circuit_breaker`) | applies decision, persists to `sync_runs`
+| Truncate `failed_refs` to 500 | ✅ (`cap_failed_refs`) | calls it before building the report
 | Batch report contract | ✅ (`btv.sync.report.v1`) | emits
 | Authenticate `actor_id` | ❌ | ✅ (host verifies operator)
-| Audit sink for overrides | ✅ protocol (`SyncAuditSink`) | ✅ implementation
+| Audit sink for overrides | ✅ protocol (`SyncAuditSink`) | ✅ implementation (mandatory on `human_override`)
 | Multi-tenant RLS | ✅ (SQL + GUC) | ✅ sets `app.current_tenant_id`
 | Defense-in-depth redaction | ✅ (`redaction.py`) | ✅ primary validation in adapter
 | Forensic signing / rate limit | ❌ | ❌ (out of scope)

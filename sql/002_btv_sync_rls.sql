@@ -4,6 +4,7 @@
 
 CREATE OR REPLACE FUNCTION btv_sync.current_tenant_id() RETURNS text
 LANGUAGE sql STABLE
+SET search_path = pg_catalog, btv_sync
 AS $$
   SELECT NULLIF(btrim(current_setting('app.current_tenant_id', true)), '')
 $$;

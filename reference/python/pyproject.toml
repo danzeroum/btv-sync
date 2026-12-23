@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "btv-sync"
-version = "0.1.0"
+version = "0.1.1"
 description = "BTV-SYNC-STD-001: synchronization provenance, freshness and circuit breaker contracts."
 readme = "README.md"
 requires-python = ">=3.11"

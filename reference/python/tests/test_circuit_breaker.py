@@ -42,6 +42,37 @@ def test_empty_batch_block_on_empty_false_proceeds() -> None:
     assert d.reason_code == "within_threshold"
 
 
+def test_empty_batch_human_override_with_actor_and_reason() -> None:
+    d = evaluate_circuit_breaker(
+        10,
+        0,
+        _policy(block_on_empty=True),
+        force_override=True,
+        force_reason="tenant closed the catalog",
+        actor_id="operator-7",
+    )
+    assert d.action == "human_override"
+    assert d.reason_code == "human_override"
+    assert d.drop_count == 10
+    assert d.drop_pct == 100.0
+    assert d.actor_id == "operator-7"
+    assert d.force_reason == "tenant closed the catalog"
+
+
+def test_empty_batch_override_without_reason_fails() -> None:
+    with pytest.raises(ValueError):
+        evaluate_circuit_breaker(
+            10, 0, _policy(), force_override=True, force_reason="  ", actor_id="operator-7"
+        )
+
+
+def test_empty_batch_override_without_actor_fails() -> None:
+    with pytest.raises(ValueError):
+        evaluate_circuit_breaker(
+            10, 0, _policy(), force_override=True, force_reason="legit", actor_id=None
+        )
+
+
 def test_drop_exceeds_pct_and_floor_trips() -> None:
     # 100 -> 20: drop 80 (80%) >= 50% and 80 >= 5
     d = evaluate_circuit_breaker(100, 20, _policy())
@@ -95,5 +126,6 @@ def test_force_override_complete_returns_human_override() -> None:
         actor_id="operator-42",
     )
     assert d.action == "human_override"
+    assert d.reason_code == "human_override"
     assert d.actor_id == "operator-42"
     assert d.force_reason == "confirmed mass removal"

@@ -19,9 +19,9 @@ def _pyproject_version() -> str:
     return match.group(1)
 
 
-def test_version_is_0_1_0() -> None:
-    assert _pyproject_version() == "0.1.0"
-    assert btv_sync.__version__ == "0.1.0"
+def test_version_is_0_1_1() -> None:
+    assert _pyproject_version() == "0.1.1"
+    assert btv_sync.__version__ == "0.1.1"
 
 
 def test_pyproject_matches_module_version() -> None:

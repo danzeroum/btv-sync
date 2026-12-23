@@ -1,15 +1,15 @@
 # btv-sync — machine-friendly index
-# Standard: BTV-SYNC-STD-001 v0.1.0
+# Standard: BTV-SYNC-STD-001 v0.1.1
 
 ## Docs
 - README.md — analogy, scope, what btv-sync is NOT, install, btv-qr interop
 - AGENTS.md — MUST / MUST NOT checklist + package vs. host boundary
-- spec/BTV-SYNC-STD-001.md — the 6 normative rules (S1–S6), circuit breaker, freshness, interop
+- spec/BTV-SYNC-STD-001.md — the 6 normative rules (S1–S6), circuit breaker (with human override on empty batch), freshness, interop, 0.1.1 changes
 - spec/HOST-SECURITY-CHECKLIST.md — anti-XXE, anti-XML-bomb, anti-SSRF, decompressed-size limit, URL log sanitization
 - docs/agent-integration-playbook.md — FastAPI + PostgreSQL 16 + Alembic host integration guide
 
 ## Schemas (JSON Schema Draft 2020-12)
-- schemas/btv.sync.report.v1.schema.json — batch report contract (forbids data_freshness, no boolean not_modified)
+- schemas/btv.sync.report.v1.schema.json — batch report contract (forbids data_freshness, no boolean not_modified, failed_refs maxItems 500)
 - schemas/btv.sync.policy.v1.schema.json — per tenant/domain freshness + breaker policy
 - schemas/btv.sync.item-state.v1.schema.json — per-resource per-domain item-state contract
 - schemas/btv.sync.circuit-decision.v1.schema.json — deterministic breaker decision
@@ -32,11 +32,11 @@
 - sql/002_btv_sync_rls.sql — current_tenant_id(), ENABLE+FORCE RLS, grants, append-only sync_runs
 
 ## Python reference (reference/python)
-- reference/python/pyproject.toml — name=btv-sync, version=0.1.0, runtime pydantic>=2,<3
+- reference/python/pyproject.toml — name=btv-sync, version=0.1.1, runtime pydantic>=2,<3
 - reference/python/src/btv_sync/__init__.py — __all__ + __version__
-- reference/python/src/btv_sync/models.py — Pydantic v2, extra=forbid, schema parity
+- reference/python/src/btv_sync/models.py — Pydantic v2, extra=forbid, schema parity, MAX_FAILED_REFS + cap_failed_refs
 - reference/python/src/btv_sync/freshness.py — evaluate_freshness(...)
-- reference/python/src/btv_sync/circuit_breaker.py — evaluate_circuit_breaker(...)
+- reference/python/src/btv_sync/circuit_breaker.py — evaluate_circuit_breaker(...) incl. human_override on empty batch
 - reference/python/src/btv_sync/hashing.py — canonical_item_hash(...) + delta compare
 - reference/python/src/btv_sync/redaction.py — sanitize_url_for_log, CPF/CNPJ DV, assert_zero_pii_or_secrets
 - reference/python/src/btv_sync/protocols.py — SyncAdapter, SyncRunStore, SyncAuditSink
@@ -46,7 +46,8 @@
 - test_schema_parity.py — JSON Schema ↔ Pydantic + source_kind parity vs btv-qr@v0.1.1 (7 values)
 - test_version_parity.py — pyproject ↔ __version__ ↔ metadata
 - test_freshness.py — fresh/stale/unknown/manual_exempt/304
-- test_circuit_breaker.py — first cycle, empty batch, drop pct+floor, small catalog, not_modified, override
+- test_circuit_breaker.py — first cycle, empty batch, drop pct+floor, small catalog, not_modified, override (incl. empty batch)
+- test_failed_refs_cap.py — 500 accepted, 501 rejected (model + schema), cap_failed_refs helper
 - test_hashing.py — rejects float, NFC, 0/None/False/"" distinct, key order
 - test_redaction.py — URL credentials/query, email, phone, valid CPF/CNPJ, non-CPF 11-digit ListingID
 - test_sql_rls.py — fail-closed GUC, cross-tenant isolation, append-only (skip without BTV_SYNC_PG_DSN)
