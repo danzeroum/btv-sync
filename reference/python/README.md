@@ -1,6 +1,6 @@
 # btv-sync (Python reference)
 
-Python reference implementation of `BTV-SYNC-STD-001` v0.1.0.
+Python reference implementation of `BTV-SYNC-STD-001` v0.1.1.
 
 Runtime dependency: `pydantic>=2,<3` only.
 

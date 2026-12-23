@@ -4,7 +4,7 @@
 
 It answers: *what came in, where from, when it was last confirmed, what failed, and when to trip before damage is done* — without dictating how host resources are fetched, parsed, or persisted.
 
-> Standard: **`BTV-SYNC-STD-001` v0.1.0**
+> Standard: **`BTV-SYNC-STD-001` v0.1.1**
 > Runtime: Python 3.11+ | only `pydantic>=2,<3` at runtime
 
 ---
@@ -34,8 +34,8 @@ A factory floor has two safety devices: the **time clock** (who entered, when, a
 |------|---------|
 | **S1** | Provenance (`sync_domain` + `source_kind`), UTC `TIMESTAMPTZ` timestamps, and `HTTP 304 Not Modified` represented **exclusively** as `status = "not_modified"` (no boolean `not_modified` field). |
 | **S2** | Freshness is **computed on read**, never stored as `"fresh"`. `manual_exempt` for `manual` sources; `unknown` for `None`/future `last_success_at`; otherwise `fresh` vs. `stale` by `max_age_seconds`. |
-| **S3** | Partial failure never takes the whole batch down: `items_ok`, `items_failed`, optional opaque `failed_refs`, and `error_class`. The `btv.sync.item-state.v1` contract is per host resource + domain. |
-| **S4** | Deterministic circuit breaker: `not_modified` → proceed; first cycle → proceed; empty batch with active catalog → trip (when `block_on_empty`); drop trips only when **both** percentage **and** absolute floor are exceeded; auditable human override requires `force_reason` **and** `actor_id`. |
+| **S3** | Partial failure never takes the whole batch down: `items_ok`, `items_failed` (always the real total), optional opaque `failed_refs` (a sample of at most 500, see `cap_failed_refs`), and `error_class`. The `btv.sync.item-state.v1` contract is per host resource + domain. |
+| **S4** | Deterministic circuit breaker: `not_modified` → proceed; first cycle → proceed; empty batch with active catalog → trip (when `block_on_empty`); drop trips only when **both** percentage **and** absolute floor are exceeded; auditable human override (also for an empty batch) requires `force_reason` **and** `actor_id`, and the host must audit it. |
 | **S5** | Cross-language canonical hash: **no `float`**, Unicode **NFC** normalization, recursive key sort, strict distinction between `0`, `None`, `False`, `""`. |
 | **S6** | Multi-tenant isolation with `tenant_id` + `FORCE ROW LEVEL SECURITY` fail-closed (`NULLIF(btrim(current_setting('app.current_tenant_id', true)), '')`). `redaction.py` is **defense in depth** — it does **not** replace validation in the host adapter. |
 
@@ -59,15 +59,17 @@ sql/002_btv_sync_rls.sql     → current_tenant_id(), ENABLE + FORCE RLS, grants
 
 **Only 2 tables exist:** `sync_sources` (policy/pointer) and `sync_runs` (append-only history). **No `sync_item_states` table.**
 
+The SQL defaults for the circuit breaker (`max_drop_pct = 50`, `min_drop_count = 5`) are conservative starting values; each host declares its own explicit values.
+
 ---
 
 ## Installation (Python reference implementation)
 
 ```bash
-pip install "git+https://github.com/danzeroum/btv-sync.git@v0.1.0#subdirectory=reference/python"
+pip install "git+https://github.com/danzeroum/btv-sync.git@v0.1.1#subdirectory=reference/python"
 ```
 
-> **Available after the `v0.1.0` tag is published.** Until then, install from a local checkout:
+> **Available after the `v0.1.1` tag is published.** Until then, install from a local checkout:
 > ```bash
 > pip install ./reference/python
 > ```
