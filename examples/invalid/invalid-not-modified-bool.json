@@ -1,0 +1,15 @@
+{
+  "schema_version": "btv.sync.report.v1",
+  "connector_id": "demo-ical-feed-01",
+  "sync_domain": "calendar",
+  "source_kind": "ical",
+  "started_at": "2026-01-12T07:00:00Z",
+  "finished_at": "2026-01-12T07:00:03Z",
+  "status": "ok",
+  "not_modified": true,
+  "items_ok": 0,
+  "items_failed": 0,
+  "error_class": "none",
+  "last_success_at": "2026-01-12T07:00:03Z",
+  "hash_algorithm": "sha256"
+}

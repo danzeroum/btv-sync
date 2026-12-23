@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://btv-sync.example/schemas/btv.sync.report.v1.schema.json",
+  "title": "btv.sync.report.v1",
+  "description": "Batch synchronization report contract. Forbids static data_freshness and boolean not_modified; HTTP 304 is represented exclusively by status=\"not_modified\".",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "connector_id",
+    "sync_domain",
+    "source_kind",
+    "started_at",
+    "finished_at",
+    "status",
+    "items_ok",
+    "items_failed",
+    "error_class"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "btv.sync.report.v1"
+    },
+    "connector_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sync_domain": {
+      "type": "string",
+      "enum": ["catalog", "calendar", "rates", "inventory", "registry", "custom"]
+    },
+    "source_kind": {
+      "type": "string",
+      "enum": ["crm", "erp", "manual", "registry", "sensor", "xml_feed", "ical"]
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["ok", "not_modified", "partial", "failed", "circuit_open"]
+    },
+    "items_ok": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "items_failed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failed_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "error_class": {
+      "type": "string",
+      "enum": ["none", "timeout", "auth", "schema_mismatch", "source_unavailable", "circuit_breaker", "internal"]
+    },
+    "last_success_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "hash_algorithm": {
+      "type": "string",
+      "default": "sha256",
+      "minLength": 1
+    }
+  }
+}

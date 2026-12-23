@@ -1,0 +1,14 @@
+{
+  "schema_version": "btv.sync.report.v1",
+  "connector_id": "demo-vrsync-feed-01",
+  "sync_domain": "catalog",
+  "source_kind": "xml_feed",
+  "started_at": "2026-01-10T12:00:00Z",
+  "finished_at": "2026-01-10T12:00:42Z",
+  "status": "ok",
+  "items_ok": 128,
+  "items_failed": 0,
+  "error_class": "none",
+  "last_success_at": "2026-01-10T12:00:42Z",
+  "hash_algorithm": "sha256"
+}

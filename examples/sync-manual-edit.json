@@ -1,0 +1,14 @@
+{
+  "schema_version": "btv.sync.report.v1",
+  "connector_id": "demo-manual-console-01",
+  "sync_domain": "rates",
+  "source_kind": "manual",
+  "started_at": "2026-01-13T15:10:00Z",
+  "finished_at": "2026-01-13T15:10:01Z",
+  "status": "ok",
+  "items_ok": 1,
+  "items_failed": 0,
+  "error_class": "none",
+  "last_success_at": "2026-01-13T15:10:01Z",
+  "hash_algorithm": "sha256"
+}

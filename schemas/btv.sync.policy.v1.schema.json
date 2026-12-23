@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://btv-sync.example/schemas/btv.sync.policy.v1.schema.json",
+  "title": "btv.sync.policy.v1",
+  "description": "Synchronization policy declared per tenant/domain: freshness window and circuit-breaker thresholds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sync_domain",
+    "max_age_seconds",
+    "max_drop_pct",
+    "min_drop_count"
+  ],
+  "properties": {
+    "sync_domain": {
+      "type": "string",
+      "enum": ["catalog", "calendar", "rates", "inventory", "registry", "custom"]
+    },
+    "max_age_seconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "max_drop_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "min_drop_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "block_on_empty": {
+      "type": "boolean",
+      "default": true
+    },
+    "allow_manual_exempt": {
+      "type": "boolean",
+      "default": true
+    }
+  }
+}

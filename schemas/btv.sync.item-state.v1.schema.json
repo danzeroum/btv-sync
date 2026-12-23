@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://btv-sync.example/schemas/btv.sync.item-state.v1.schema.json",
+  "title": "btv.sync.item-state.v1",
+  "description": "Minimal per-resource per-domain item-state envelope the host persists on its own resource. No table is shipped by btv-sync.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "external_ref",
+    "sync_domain",
+    "source_kind",
+    "item_synced_at",
+    "content_hash",
+    "hash_algorithm",
+    "status"
+  ],
+  "properties": {
+    "external_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sync_domain": {
+      "type": "string",
+      "enum": ["catalog", "calendar", "rates", "inventory", "registry", "custom"]
+    },
+    "source_kind": {
+      "type": "string",
+      "enum": ["crm", "erp", "manual", "registry", "sensor", "xml_feed", "ical"]
+    },
+    "item_synced_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "content_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "hash_algorithm": {
+      "type": "string",
+      "default": "sha256",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": ["ok", "failed", "skipped"]
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://btv-sync.example/schemas/btv.sync.circuit-decision.v1.schema.json",
+  "title": "btv.sync.circuit-decision.v1",
+  "description": "Deterministic circuit-breaker decision for a synchronization batch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "action",
+    "reason_code",
+    "previous_active_count",
+    "incoming_count",
+    "drop_count",
+    "drop_pct",
+    "actor_id",
+    "force_reason"
+  ],
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["proceed", "trip_circuit", "human_override"]
+    },
+    "reason_code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "previous_active_count": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "incoming_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "drop_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "drop_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "actor_id": {
+      "type": ["string", "null"]
+    },
+    "force_reason": {
+      "type": ["string", "null"]
+    }
+  }
+}
